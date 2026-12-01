@@ -187,6 +187,8 @@ dotnet test ./server/TechChallenge.Oficina.OsService.slnx
 
 Os testes ficam em `server/Tests/`, um projeto por camada: Entities, UseCases, Controllers, Adapters, DB, Messaging, NoSql, API e Integration. Eles usam banco em memória e mocks (inclusive do SQS e do SDK do DynamoDB), e os de integração usam um histórico da saga em memória, sem precisar de Postgres, ElasticMQ, DynamoDB ou Docker.
 
+A cobertura e a análise de qualidade ficam no [SonarQube Cloud](https://sonarcloud.io/project/overview?id=GuiToniello_tech-challenge-fase-4-OS-SERVICE-soat16-rm374658), atualizadas pelo `build-test` em cada PR e push na `main` (seção 6).
+
 ### 3.6 Problemas comuns
 
 1. **Erro 401:** confira o token. Ele vem do mesmo Auth0 da Management (seção 2.3).

@@ -10,7 +10,7 @@ A rede, o EKS, o API Gateway (rota `/os`), o NLB, o Datadog e as filas SQS (com 
 
 ```
 .github/workflows/
-  _build-test.yml   (workflow_call)      - restore, build e testes da solution .slnx
+  _build-test.yml   (workflow_call)      - restore, build e testes (com cobertura) da solution .slnx e análise no SonarQube Cloud
   _build-push.yml   (workflow_call)      - docker compose build + push da imagem do OS Service no ECR
   _terraform.yml    (workflow_call)      - validate/plan/apply/destroy do DB/infra
   _k8s-apply.yml    (workflow_call)      - kustomize offline (validate) ou kubectl apply -k no EKS (apply)
@@ -29,6 +29,7 @@ A rede, o EKS, o API Gateway (rota `/os`), o NLB, o Datadog e as filas SQS (com 
 ### `_build-test.yml`
 - `dotnet restore`, `dotnet build -c Release` e `dotnet test -c Release` em `server/TechChallenge.Oficina.OsService.slnx`, com .NET 10.
 - Os testes usam banco em memória e mocks (SQS e DynamoDB): não precisam de AWS, banco nem Docker.
+- **Cobertura e SonarQube Cloud:** o `dotnet test` sempre coleta a cobertura (coverlet, formato OpenCover) em `TestResults/`. Com o secret `SONAR_TOKEN`, o build e os testes rodam entre o `begin` e o `end` do SonarScanner for .NET, e a análise e a cobertura vão para o projeto [`GuiToniello_tech-challenge-fase-4-OS-SERVICE-soat16-rm374658`](https://sonarcloud.io/project/overview?id=GuiToniello_tech-challenge-fase-4-OS-SERVICE-soat16-rm374658) (organização `guitoniello`), sem os projetos de teste e as `Migrations`. Sem o secret (ou em PR de fork), os passos do Sonar são pulados. O job não espera o quality gate, e os passos do Sonar têm `continue-on-error`: uma falha no Sonar não reprova o `build-test`. A *Automatic Analysis* do projeto no SonarQube Cloud precisa estar desligada.
 
 ### `_build-push.yml`
 - Recebe o input `image-tag`; o Bootstrap e o Deploy passam sempre `latest`, a tag dos manifests.
@@ -106,6 +107,7 @@ Configure em **Settings → Secrets and variables → Actions**, no nível do re
 |---|---|---|
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Secret | Todos os jobs que acessam a AWS (o mesmo usuário IAM `terraform` do MANAGEMENT) |
 | `RDS_PASSWORD` | Secret | Senha master do RDS do OS Service: `_terraform.yml` (`TF_VAR_rds_password`) e `_k8s-apply.yml` (connection string). Use de 8 a 128 caracteres ASCII imprimíveis, sem `/`, `'`, `"`, `@`, espaço e `;` |
+| `SONAR_TOKEN` | Secret (opcional) | `_build-test.yml`: análise no SonarQube Cloud (organização `guitoniello`). Vazio, o build e os testes rodam sem a análise |
 | `AWS_REGION` | Variable | Todos (`us-east-1`) |
 | `ECR_REGISTRY` | Variable | `_build-push.yml` (`903936907231.dkr.ecr.us-east-1.amazonaws.com`) |
 | `EKS_CLUSTER_NAME` | Variable | `_k8s-apply.yml` e `destroy.yml` (`techchallenge-oficina-eks`) |
