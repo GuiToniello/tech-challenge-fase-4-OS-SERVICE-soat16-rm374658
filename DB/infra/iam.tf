@@ -4,8 +4,15 @@
 # sem chave ou secret novos. Politica inline com nome proprio, separada da politica "sqs" da MANAGEMENT,
 # e so para esta tabela (as tabelas e as politicas do Billing e do Execucao e Producao ficam nos repos
 # BILLING e EXECUTION, em outros usuarios).
+# O usuario e lido por data source: sem a MANAGEMENT de pe, o plan falha logo no inicio, antes de criar
+# a tabela (o papel que o data.tf do cluster EKS cumpria quando este repo tinha RDS). Assim, um push
+# com o ambiente desligado nunca deixa uma tabela orfa.
 # Se a MANAGEMENT recriar o usuario, a politica some junto: rode de novo o Bootstrap deste repo
 # (reaplica o DB/infra, recriando a politica, e os manifests com a chave nova).
+
+data "aws_iam_user" "servico" {
+  user_name = "${var.project_name}-os-service-sqs"
+}
 
 data "aws_iam_policy_document" "dynamodb" {
   statement {
@@ -20,6 +27,6 @@ data "aws_iam_policy_document" "dynamodb" {
 
 resource "aws_iam_user_policy" "dynamodb" {
   name   = "dynamodb-historico-saga"
-  user   = "${var.project_name}-os-service-sqs"
+  user   = data.aws_iam_user.servico.user_name
   policy = data.aws_iam_policy_document.dynamodb.json
 }

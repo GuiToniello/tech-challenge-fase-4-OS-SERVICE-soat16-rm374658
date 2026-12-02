@@ -1,8 +1,9 @@
 name: Bootstrap
-# Sobe o OS Service, na ordem: testes → RDS, tabela DynamoDB e política IAM (DB/infra) → imagem no ECR → manifests.
-# Requer o Bootstrap do repo MANAGEMENT antes: ele cria a VPC, o EKS, o API Gateway (rota /os), as filas SQS
-# e o usuário IAM do OS Service com a chave de acesso no SSM, que este repo só usa (o DB/infra daqui só anexa a
-# esse usuário a política da tabela DynamoDB).
+# Sobe o OS Service, na ordem: testes → tabela DynamoDB e política IAM (DB/infra) → imagem no ECR → manifests.
+# Requer o Bootstrap do repo MANAGEMENT antes: ele cria a VPC, o EKS, o API Gateway (rota /os), a instância RDS
+# com o banco deste serviço (connection string no SSM, ADR-030), as filas SQS e o usuário IAM do OS Service com a
+# chave de acesso no SSM, que este repo só usa (o DB/infra daqui só anexa a esse usuário a política da tabela
+# DynamoDB).
 # Ordem entre os repos: MANAGEMENT → este → EXECUTION (este precisa consumir os eventos novos antes de o Execução e
 # Produção publicá-los), com o BILLING a qualquer momento depois da MANAGEMENT → LAMBDA.
 # Use na primeira criação, para recriar depois do Destroy ou para reaplicar a HEAD da main.
@@ -19,8 +20,8 @@ jobs:
     uses: ./.github/workflows/_build-test.yml
     secrets: inherit
 
-  # O RDS usa a VPC, as subnets privadas e o SG dos nodes criados pelo repo MANAGEMENT, e a política
-  # da tabela DynamoDB vai para o usuário IAM do OS Service, também criado por ele
+  # A política da tabela DynamoDB vai para o usuário IAM do OS Service, criado pelo repo MANAGEMENT
+  # (sem ele, o plan falha antes de criar a tabela)
   terraform-db:
     needs: build-test
     uses: ./.github/workflows/_terraform.yml

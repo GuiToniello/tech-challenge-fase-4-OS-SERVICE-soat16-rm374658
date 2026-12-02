@@ -8,7 +8,7 @@ Tech Challenge da Fase 4 do curso SOAT16 da FIAP. Na fase 4, o ciclo de vida da 
 
 O sistema tem cinco repositórios:
 - **OS-SERVICE** (este): abertura, atualização, consulta e status da OS (só este serviço muda o status: a entrega pela rota, e as demais mudanças por eventos dos outros serviços), e os indicadores.
-- [MANAGEMENT](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658): cadastros (clientes, veículos, serviços e insumos), estoque, validação da OS e o e-mail de mudança de status. Também cria a rede, o cluster EKS, o API Gateway, o Datadog e as filas SQS que este repositório usa.
+- [MANAGEMENT](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658): cadastros (clientes, veículos, serviços e insumos), estoque, validação da OS e o e-mail de mudança de status. Também cria a rede, o cluster EKS, o API Gateway, o Datadog, a instância RDS (com o banco deste serviço, [ADR-030](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)) e as filas SQS que este repositório usa.
 - [BILLING](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658): orçamento (gerar, enviar por e-mail, aprovar e recusar) e pagamento pelo Mercado Pago, com banco próprio ([ADR-021](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658/blob/main/docs/adr/ADR-021-Billing-Service-Orcamento-e-Pagamentos-com-Banco-Proprio.md)).
 - [EXECUTION](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658): Execução e Produção, com banco próprio: a fila de produção da oficina, o início do diagnóstico e o início e a finalização da execução ([ADR-023](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658/blob/main/docs/adr/ADR-023-Execucao-e-Producao-Fila-de-Execucao-e-Status-por-Eventos.md)). Avisa este serviço por eventos (`DiagnosticoIniciado` e `ExecucaoFinalizada`).
 - [LAMBDA](https://github.com/GuiToniello/tech-challenge-fase-4-LAMBDA-soat16-rm374658): autenticação (Lambda authorizer e `POST /auth/token`).
@@ -26,17 +26,17 @@ Grupo:
 ├── e2e/                  Collection do Postman (OS, indicadores e saga) e environment da AWS
 ├── docker-compose.yml    Postgres + ElasticMQ (SQS local) + DynamoDB Local + OS Service para rodar localmente
 ├── elasticmq.conf        Filas FIFO do ElasticMQ, as mesmas do SQS na AWS
-├── DB/infra/             Terraform do Amazon RDS PostgreSQL e da tabela DynamoDB do OS Service
+├── DB/infra/             Terraform da tabela DynamoDB do OS Service e da política IAM dela
 ├── kubernetes/k8s/       Manifests Kubernetes do OS Service (Kustomize)
 ├── docs/                 ADR-019, ADR-026 e observabilidade
-└── .github/workflows/    Pipelines (build, testes, imagem, Terraform do banco e deploy no cluster)
+└── .github/workflows/    Pipelines (build, testes, imagem, Terraform do DynamoDB e deploy no cluster)
 ```
 
 | Pasta | O que tem | Documentação |
 |---|---|---|
 | [server/](./server/) | Código .NET 10 da `TechChallenge.Oficina.OsService.API` e testes | Seções 2 a 4 deste README |
 | [e2e/](./e2e/) | Collection do Postman e environment da AWS | Seção 7 |
-| [DB/infra/](./DB/infra/) | Amazon RDS PostgreSQL, tabela DynamoDB do histórico da saga e a política IAM dela (state `techchallenge-oficina/fase-4/os-service-database.tfstate`) | Seção 5 |
+| [DB/infra/](./DB/infra/) | Tabela DynamoDB do histórico da saga e a política IAM dela (state `techchallenge-oficina/fase-4/os-service-database.tfstate`). O banco PostgreSQL fica na instância RDS do MANAGEMENT | Seção 5 |
 | [kubernetes/k8s/](./kubernetes/k8s/) | Namespace, ConfigMap, Secret, Deployment, Service e HPA do `os-service-api` | Seção 5 |
 | [docs/](./docs/) | [ADR-019](./docs/adr/ADR-019-OS-Service-Microsservico-com-Banco-Proprio.md), [ADR-026](./docs/adr/ADR-026-Historico-da-Saga-no-DynamoDB.md) e o [contrato de observabilidade](./docs/observabilidade.md) deste serviço | Seção 8 |
 | [.github/workflows/](./.github/workflows/) | Bootstrap, Deploy, Destroy e K8s Apply | [.github/workflows/README.md](./.github/workflows/README.md) |
@@ -222,16 +222,16 @@ As rotas abaixo ficam na raiz da API. Na AWS, ganham o prefixo `/os` do API Gate
 
 ## 5. Infraestrutura
 
-Este repositório cria só os bancos (o RDS e a tabela DynamoDB do histórico da saga) e os manifests do OS Service. O resto vem do MANAGEMENT, que precisa estar de pé antes.
+Este repositório cria só a tabela DynamoDB do histórico da saga (com a política IAM dela) e os manifests do OS Service. O resto vem do MANAGEMENT, que precisa estar de pé antes, inclusive o banco PostgreSQL `oficina_os`, na instância RDS única dele ([ADR-030](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)).
 
 | Parte | Onde | O que é |
 |---|---|---|
 | Aplicação | [server/](./server/) | Código .NET, testes e imagem Docker, publicada no ECR `techchallenge-oficina-os-service` |
-| Banco | [DB/infra/](./DB/infra/) | RDS PostgreSQL `techchallenge-oficina-os-postgres`: banco `oficina_os`, usuário `sa`, porta `5432`, `db.t3.micro` com 20 GiB `gp3` criptografado, single-AZ, sem backup e sem proteção contra exclusão (ambiente descartável). Subnet group `techchallenge-oficina-os-rds-subnets` e SG `techchallenge-oficina-os-rds-sg`, com entrada na `5432` só a partir do SG dos nodes do EKS. As tabelas são criadas pelas migrations da API, no startup |
+| Banco | Repo MANAGEMENT (`DB/infra` de lá) | Banco `oficina_os` na instância RDS PostgreSQL única `techchallenge-oficina-postgres` (PostgreSQL 17, `db.t3.micro`, single-AZ, subnets privadas), que os quatro serviços dividem ([ADR-030](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)). O usuário Postgres `os_service` é o dono só deste banco, sem acesso aos bancos dos outros serviços, e a connection string vem do SSM (seção 5.1). As tabelas são criadas pelas migrations da API, no startup |
 | Histórico da saga | [DB/infra/](./DB/infra/) | Tabela DynamoDB `techchallenge-oficina-os-saga-historico` ([dynamodb.tf](./DB/infra/dynamodb.tf)): sob demanda (`PAY_PER_REQUEST`), chave `OrdemServicoId` + `OcorridoEm`, TTL em `ExpiraEm` (180 dias), sem PITR, sem streams e sem proteção contra exclusão. A política inline `dynamodb-historico-saga` ([iam.tf](./DB/infra/iam.tf)), só com `dynamodb:PutItem` e `dynamodb:Query` na tabela, vai para o usuário IAM do OS Service criado pelo MANAGEMENT (seção 5.1) |
-| Manifests | [kubernetes/k8s/](./kubernetes/k8s/) | Namespace `os-service`; ConfigMap `os-service-api-config` (ambiente, nível de log, filas SQS, tabela do DynamoDB em `DynamoDbSettings__TabelaHistoricoSaga` e `AWS_REGION`); Secret `os-service-api-secrets` (connection string e chave do usuário IAM do OS Service, que serve ao SQS e ao DynamoDB, gerado pelo pipeline); Deployment `os-service-api` (1 réplica inicial, 100m/128Mi de requests, 500m/512Mi de limits, probes em `/health` e labels do Datadog); Service `NodePort` 30081; HPA de 1 a 2 pods (CPU 30% e memória 150%) |
+| Manifests | [kubernetes/k8s/](./kubernetes/k8s/) | Namespace `os-service`; ConfigMap `os-service-api-config` (ambiente, nível de log, filas SQS, tabela do DynamoDB em `DynamoDbSettings__TabelaHistoricoSaga` e `AWS_REGION`); Secret `os-service-api-secrets` (connection string do banco, lida do SSM, e chave do usuário IAM do OS Service, que serve ao SQS e ao DynamoDB, gerado pelo pipeline); Deployment `os-service-api` (1 réplica inicial, 100m/128Mi de requests, 500m/512Mi de limits, probes em `/health` e labels do Datadog); Service `NodePort` 30081; HPA de 1 a 2 pods (CPU 30% e memória 150%) |
 
-O `DB/infra` encontra a rede do MANAGEMENT pelo cluster EKS e por nome, sem ler o state dele: a VPC vem do cluster, as subnets privadas pela tag `Name = techchallenge-oficina-private-*`, e o SG dos nodes pelo nome.
+O `DB/infra` não usa a rede do MANAGEMENT: ele só lê o usuário IAM do OS Service pelo nome (data source `aws_iam_user`), sem ler o state do MANAGEMENT. Sem o MANAGEMENT de pé, o `plan` falha antes de criar a tabela, e um push com o ambiente desligado não deixa recursos órfãos.
 
 ```mermaid
 flowchart LR
@@ -245,10 +245,10 @@ flowchart LR
     EKS[Amazon EKS\nnamespace os-service]
     GW[API Gateway\nrota /os e NodePort 30081]
     SQS[Filas SQS FIFO\nusuario IAM e chave no SSM]
+    RDS[(Banco oficina_os na instancia\ntechchallenge-oficina-postgres)]
   end
 
   Image -->|push :latest| ECR[Amazon ECR\ncriado manualmente]
-  DBTF --> RDS[(RDS do OS Service\noficina_os)]
   DBTF --> DDB[(DynamoDB\nhistorico da saga)]
   DBTF -->|politica do DynamoDB| SQS
   Manifests -->|kubectl apply -k| EKS
@@ -263,13 +263,13 @@ flowchart LR
 
 | Item | Valor | Uso aqui |
 |---|---|---|
-| Cluster EKS | `techchallenge-oficina-eks` | Variable `EKS_CLUSTER_NAME`; o `DB/infra` lê a VPC do cluster |
-| Rede | Subnets `techchallenge-oficina-private-*` e SG `techchallenge-oficina-nodes-sg` | Subnet group e regra de entrada do RDS |
+| Cluster EKS | `techchallenge-oficina-eks` | Variable `EKS_CLUSTER_NAME` |
+| Banco PostgreSQL | Banco `oficina_os` e usuário `os_service` (dono só deste banco) na instância RDS única `techchallenge-oficina-postgres` ([ADR-030](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)), com a connection string no parâmetro SSM `/techchallenge-oficina/rds/os-service/connection-string` (SecureString) | O `_k8s-apply.yml` grava a connection string no Secret como `DatabaseSettings__ConnectionString`. Se o MANAGEMENT recriar a senha do banco, rode o K8s Apply deste repo |
 | Rota e NodePort | Prefixo `/os` no API Gateway, NodePort `30081` e target group `techchallenge-oficina-os` | `nodePort: 30081` no [service.yml](./kubernetes/k8s/features/os-service-api/service.yml) |
 | Filas SQS | Consome `techchallenge-oficina-os-service.fifo` e publica em `techchallenge-oficina-management.fifo`, `techchallenge-oficina-billing.fifo` e `techchallenge-oficina-execution.fifo` | ConfigMap (`SqsSettings__FilaConsumo` e a lista `SqsSettings__FilasPublicacao__0` a `__2`) |
 | Usuário IAM e chave do OS Service | Usuário `techchallenge-oficina-os-service-sqs` (consome a própria fila e publica nas da Management, do Billing e do Execução e Produção) e parâmetros SSM `/techchallenge-oficina/sqs/os-service/access-key-id` e `/secret-access-key` | O `_k8s-apply.yml` grava a chave no Secret como `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`; ela serve às filas (política `sqs`, do MANAGEMENT) e à tabela do histórico da saga (política `dynamodb-historico-saga`, que o `DB/infra` daqui anexa ao usuário). Se o MANAGEMENT recriar o usuário, a política some junto: rode o Bootstrap deste repo |
 | Datadog | APM no namespace `os-service`, `http_check` em `os-service-api.os-service.svc.cluster.local/health/ready` e synthetic `GET /os/health` | Labels `tags.datadoghq.com/service: os-service-api` e `tags.datadoghq.com/env: study` no Deployment |
-| Destroy | O Destroy do MANAGEMENT falha se o RDS `techchallenge-oficina-os-postgres` ou o SG `techchallenge-oficina-os-rds-sg` ainda existirem | Rode o Destroy deste repo antes |
+| Destroy | O Destroy do MANAGEMENT apaga a instância RDS (com o banco `oficina_os` e os dados das OS) e o usuário IAM do OS Service | Rode o Destroy deste repo antes: o `DB/infra` daqui lê esse usuário e tira dele a política do DynamoDB |
 
 Os detalhes do lado do MANAGEMENT estão no [SQS/README.md](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/SQS/README.md) e no [kubernetes/infra/ESTRUTURA.md](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/kubernetes/infra/ESTRUTURA.md).
 
@@ -281,24 +281,25 @@ Crie uma vez, em `us-east-1`, o repositório privado `techchallenge-oficina-os-s
 
 O CI/CD usa GitHub Actions, no mesmo padrão do MANAGEMENT. Os detalhes estão em [.github/workflows/README.md](./.github/workflows/README.md).
 
-- **Bootstrap** (manual): testes → RDS, tabela DynamoDB e política IAM (`DB/infra`) → build e push da imagem → `kubectl apply` com restart.
+- **Bootstrap** (manual): testes → tabela DynamoDB e política IAM (`DB/infra`) → build e push da imagem → `kubectl apply` com restart.
 - **Deploy**:
-  - **Pull Request para a `main`:** build e testes, validação offline do Terraform (`DB/infra`) e do Kustomize, mais o `plan` informativo do banco.
-  - **Push na `main`:** aplica só o que mudou, na ordem: `DB/infra` (RDS, tabela DynamoDB e política IAM) → imagem → manifests (com restart).
-- **Destroy** (manual, com `confirm=destroy` e aprovação no environment `destroy`): apaga o namespace `os-service`, se o cluster existir, e depois o `DB/infra` (RDS, tabela DynamoDB e política IAM).
-- **K8s Apply** (manual): reaplica os manifests e reinicia a API. Use depois que o MANAGEMENT recriar a chave do usuário IAM do OS Service (SQS e DynamoDB) ou ligar e desligar o Datadog. Se o MANAGEMENT recriar o próprio usuário IAM, use o Bootstrap: a política do DynamoDB precisa ser aplicada de novo no usuário novo, e o Deploy só reaplica o `DB/infra` quando os arquivos dele mudam.
+  - **Pull Request para a `main`:** build e testes, validação offline do Terraform (`DB/infra`) e do Kustomize, mais o `plan` informativo do `DB/infra`.
+  - **Push na `main`:** aplica só o que mudou, na ordem: `DB/infra` (tabela DynamoDB e política IAM) → imagem → manifests (com restart).
+- **Destroy** (manual, com `confirm=destroy` e aprovação no environment `destroy`): apaga o namespace `os-service`, se o cluster existir, e depois o `DB/infra` (tabela DynamoDB e política IAM). O banco `oficina_os` não sai aqui: fica na instância RDS do MANAGEMENT até o Destroy de lá.
+- **K8s Apply** (manual): reaplica os manifests e reinicia a API. Use depois que o MANAGEMENT recriar a chave do usuário IAM do OS Service (SQS e DynamoDB) ou a senha do banco deste serviço (a connection string vem do SSM), ou ligar e desligar o Datadog. Se o MANAGEMENT recriar o próprio usuário IAM, use o Bootstrap: a política do DynamoDB precisa ser aplicada de novo no usuário novo, e o Deploy só reaplica o `DB/infra` quando os arquivos dele mudam.
 
 **Ordem entre os repositórios:**
-- **Para subir:** Bootstrap do MANAGEMENT → Bootstrap deste repositório → Bootstrap do EXECUTION (este serviço precisa consumir `DiagnosticoIniciado` e `ExecucaoFinalizada` antes de o Execução e Produção publicá-los), com o do BILLING a qualquer momento depois do MANAGEMENT → Deploy do LAMBDA. O MANAGEMENT vem antes também porque o `DB/infra` daqui anexa a política do DynamoDB ao usuário IAM do OS Service, criado por ele.
+- **Para subir:** Bootstrap do MANAGEMENT → Bootstrap deste repositório → Bootstrap do EXECUTION (este serviço precisa consumir `DiagnosticoIniciado` e `ExecucaoFinalizada` antes de o Execução e Produção publicá-los), com o do BILLING a qualquer momento depois do MANAGEMENT → Deploy do LAMBDA. O MANAGEMENT vem antes também porque cria o banco deste serviço, na instância RDS única, e o usuário IAM do OS Service, ao qual o `DB/infra` daqui anexa a política do DynamoDB.
 - **Para derrubar:** Destroy deste repositório, do BILLING, do EXECUTION e do LAMBDA, em qualquer ordem → Destroy do MANAGEMENT.
 
 **Configuração no GitHub** (detalhes no [README das pipelines](./.github/workflows/README.md#secrets-e-variables)):
-- Secrets: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (o mesmo usuário IAM `terraform` do MANAGEMENT, que também precisa de permissões no DynamoDB e de `iam:PutUserPolicy`, `iam:GetUserPolicy` e `iam:DeleteUserPolicy`; hoje ele é administrador) e `RDS_PASSWORD` (senha do RDS do OS Service). O DynamoDB não tem secret nem variable: a tabela vem do `DB/infra`, e a chave é a mesma do SQS.
-- Variables: `AWS_REGION` (`us-east-1`), `ECR_REGISTRY` (`903936907231.dkr.ecr.us-east-1.amazonaws.com`), `EKS_CLUSTER_NAME` (`techchallenge-oficina-eks`), `RDS_INSTANCE_IDENTIFIER` (`techchallenge-oficina-os-postgres`), `RDS_DATABASE` (`oficina_os`) e `RDS_USERNAME` (`sa`).
+- Secrets: `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY` (o mesmo usuário IAM `terraform` do MANAGEMENT, que também precisa de permissões no DynamoDB e de `iam:GetUser`, `iam:PutUserPolicy`, `iam:GetUserPolicy` e `iam:DeleteUserPolicy`; hoje ele é administrador). O banco e o DynamoDB não têm secret nem variable: a connection string vem do SSM (publicada pelo MANAGEMENT), a tabela vem do `DB/infra`, e a chave é a mesma do SQS.
+- Variables: `AWS_REGION` (`us-east-1`), `ECR_REGISTRY` (`903936907231.dkr.ecr.us-east-1.amazonaws.com`) e `EKS_CLUSTER_NAME` (`techchallenge-oficina-eks`).
+- O secret `RDS_PASSWORD` e as variables `RDS_INSTANCE_IDENTIFIER`, `RDS_DATABASE` e `RDS_USERNAME` não são mais usados ([ADR-030](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)) e podem ser apagados das configurações do repositório.
 - Environment `destroy`, com *Required reviewers* e *Deployment branches* restrito a `main`.
 - Checks obrigatórios na `main`: `build-test / build-test`, `validate-db / terraform` e `validate-k8s / kubectl`.
 
-**Atenção ao primeiro push na `main`:** todos os arquivos entram como alterados, e o Deploy tenta aplicar tudo, **criando o RDS do OS Service (custo)** se os secrets da AWS já estiverem configurados. Se ainda não quiser subir nada, faça o primeiro push antes de configurar os secrets: os applies falham na credencial e não criam nada. Quando quiser subir, configure tudo e rode o Bootstrap, depois do Bootstrap do MANAGEMENT.
+**Atenção ao primeiro push na `main`:** todos os arquivos entram como alterados, e o Deploy tenta aplicar tudo se os secrets da AWS já estiverem configurados. Este repositório não tem RDS próprio (o banco fica na instância do MANAGEMENT), e a tabela DynamoDB é sob demanda; sem o MANAGEMENT de pé, o `apply-db` falha no `plan`, antes de criar a tabela. Se ainda não quiser subir nada, faça o primeiro push antes de configurar os secrets: os applies falham na credencial e não criam nada. Quando quiser subir, configure tudo e rode o Bootstrap, depois do Bootstrap do MANAGEMENT.
 
 ## 7. Testes E2E (Postman)
 
@@ -323,7 +324,7 @@ As demais ficam no MANAGEMENT (índice em [docs/adr/INDICE.md](https://github.co
 - Negócio da Management: [ADR-011 E-mail](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-011-Envio-de-Email-de-Orcamento.md), [ADR-012 Estoque](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-012-Controle-de-Estoque-de-Insumos.md) e [ADR-027 Histórico de movimentações de estoque no DynamoDB](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md) (o mesmo padrão da ADR-026, com tabela e política próprias).
 - Billing (repo BILLING): [ADR-021 Billing Service, orçamento e pagamentos com banco próprio](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658/blob/main/docs/adr/ADR-021-Billing-Service-Orcamento-e-Pagamentos-com-Banco-Proprio.md), [ADR-022 Pagamentos com Mercado Pago](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658/blob/main/docs/adr/ADR-022-Pagamentos-com-Mercado-Pago.md) e [ADR-024 Histórico de pagamentos no DynamoDB](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658/blob/main/docs/adr/ADR-024-Historico-de-Pagamentos-no-DynamoDB.md) (o mesmo padrão da ADR-026).
 - Execução e Produção (repo EXECUTION): [ADR-023 Execução e Produção, fila de execução e status por eventos](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658/blob/main/docs/adr/ADR-023-Execucao-e-Producao-Fila-de-Execucao-e-Status-por-Eventos.md) e [ADR-025 Linha do tempo da produção no DynamoDB](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658/blob/main/docs/adr/ADR-025-Linha-do-Tempo-da-Producao-no-DynamoDB.md) (o mesmo padrão da ADR-026).
-- Plataforma: [ADR-014 Observabilidade com Datadog](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-014-Observabilidade-com-Datadog.md), [ADR-015 Comunicação síncrona via API Gateway](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-015-Comunicacao-Sincrona-via-API-Gateway.md), [ADR-016 HPA](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-016-Escalabilidade-com-HPA.md), [ADR-017 PostgreSQL no RDS](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-017-PostgreSQL-no-Amazon-RDS-e-Modelo-de-Dados.md), [ADR-018 Monorepo e API única](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-018-Monorepo-e-API-Unica-Management.md) e [ADR-020 Eventos com SQS e saga coreografada](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-020-Eventos-com-SQS-e-Saga-Coreografada.md).
+- Plataforma: [ADR-014 Observabilidade com Datadog](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-014-Observabilidade-com-Datadog.md), [ADR-015 Comunicação síncrona via API Gateway](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-015-Comunicacao-Sincrona-via-API-Gateway.md), [ADR-016 HPA](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-016-Escalabilidade-com-HPA.md), [ADR-017 PostgreSQL no RDS](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-017-PostgreSQL-no-Amazon-RDS-e-Modelo-de-Dados.md), [ADR-018 Monorepo e API única](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-018-Monorepo-e-API-Unica-Management.md), [ADR-020 Eventos com SQS e saga coreografada](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-020-Eventos-com-SQS-e-Saga-Coreografada.md) e [ADR-030 Instância RDS única com banco por serviço](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md).
 - Saga (repo MANAGEMENT): [ADR-028 Saga coreografada em vez de orquestrada](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md) e a [documentação da saga](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/saga/visao-geral-saga.md).
 - Testes (repo MANAGEMENT): [ADR-029 Testes BDD com Reqnroll](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/adr/ADR-029-Testes-BDD-com-Reqnroll.md), o padrão dos cenários BDD dos quatro serviços.
 - RFCs: [RFC-001 Escolha da nuvem](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/rfc/RFC-001-Escolha-da-Nuvem.md), [RFC-002 Escolha do banco de dados](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/rfc/RFC-002-Escolha-do-Banco-de-Dados.md), [RFC-003 Estratégia de autenticação](https://github.com/GuiToniello/tech-challenge-fase-4-LAMBDA-soat16-rm374658/blob/main/docs/rfc/RFC-003-Estrategia-de-Autenticacao.md) (repo LAMBDA) e [RFC-004 Comunicação entre microsserviços](https://github.com/GuiToniello/tech-challenge-fase-4-MANAGEMENT-soat16-rm374658/blob/main/docs/rfc/RFC-004-Comunicacao-entre-Microsservicos.md).
