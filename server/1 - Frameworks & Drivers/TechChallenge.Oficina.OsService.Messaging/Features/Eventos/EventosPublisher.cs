@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using TechChallenge.Oficina.OsService.Messaging.Configuration;
@@ -40,6 +41,8 @@ public sealed class EventosPublisher : IEventosPublisher
         }
     }
 
+    [SuppressMessage("Major Code Smell", "S2139:Exceptions should be either logged or rethrown but not both",
+        Justification = "O log e o evento integracao.falha (contrato com o Datadog), com a integracao e a operacao; o relancamento deixa o chamador decidir o tratamento.")]
     private async Task PublicarNaFilaAsync(string fila, Guid eventoId, string tipo, string corpo, Guid ordemServicoId, CancellationToken cancellationToken)
     {
         try

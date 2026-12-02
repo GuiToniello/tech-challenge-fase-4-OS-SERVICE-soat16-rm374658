@@ -138,12 +138,7 @@ public sealed class OrdemServicoEventosUseCases : IOrdemServicoEventosUseCases
         }
         catch (DomainException exception)
         {
-            _logger.LogInformation(
-                "Evento da etapa {Etapa} ignorado para a ordem de servico {OrdemServicoId} no status {StatusAtual}: {Motivo}",
-                etapa,
-                ordemServico.Id,
-                OrdemServicoLogEventos.StatusParaLog(ordemServico.Status),
-                exception.Message);
+            RegistrarEventoIgnorado(etapa, ordemServico, exception.Message);
             // A transicao foi recusada antes de qualquer alteracao: a OS segue no status em que estava
             await _historicoSagaGateway.RegistrarAsync(
                 new EventoHistoricoSaga
@@ -191,5 +186,16 @@ public sealed class OrdemServicoEventosUseCases : IOrdemServicoEventosUseCases
             CancellationToken.None);
 
         return ResultadoProcessamentoEvento.Processado;
+    }
+
+    // Transicao recusada pela regra de negocio (evento repetido ou fora de ordem) nao e erro de aplicacao: o log leva so o motivo, sem stack trace
+    private void RegistrarEventoIgnorado(string etapa, OrdemServico ordemServico, string motivo)
+    {
+        _logger.LogInformation(
+            "Evento da etapa {Etapa} ignorado para a ordem de servico {OrdemServicoId} no status {StatusAtual}: {Motivo}",
+            etapa,
+            ordemServico.Id,
+            OrdemServicoLogEventos.StatusParaLog(ordemServico.Status),
+            motivo);
     }
 }

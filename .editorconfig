@@ -1,0 +1,7 @@
+root = true
+
+[*.cs]
+# CA1873 pede if (logger.IsEnabled(...)) antes de log com argumentos, para nao alocar os argumentos com o nivel desligado.
+# Os logs de Information do OS Service (os eventos que o Datadog consome, os eventos ignorados e os avisos do consumidor e da inicializacao)
+# ficam sempre ligados (o nivel minimo do Serilog e Information): o if nao evitaria nada.
+dotnet_diagnostic.CA1873.severity = none
